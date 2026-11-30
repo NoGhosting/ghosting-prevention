@@ -11,6 +11,7 @@ import { AdaptersModule } from "./adapters/adapters.module";
 import { HealthModule } from "./health/health.module";
 import { WebhooksModule } from "./webhooks/webhooks.module";
 import { ImportModule } from "./import/import.module";
+import { ApiKeysModule } from "./api-keys/api-keys.module";
 import { TenantGuard } from "./auth/tenant.guard";
 
 @Module({
@@ -31,6 +32,7 @@ import { TenantGuard } from "./auth/tenant.guard";
     AdaptersModule,
     WebhooksModule,
     ImportModule,
+    ApiKeysModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: TenantGuard }],
 })

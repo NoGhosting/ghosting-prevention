@@ -11,9 +11,21 @@ function setup(opts: { cp?: unknown; updated?: unknown }) {
     recordContact: jest
       .fn()
       .mockResolvedValue("updated" in opts ? opts.updated : { id: "cp-1" }),
+    applyEvents: jest.fn().mockImplementation((_t, events: unknown[]) =>
+      Promise.resolve(
+        events.map((_e, index) => ({ index, type: "x", status: "applied" })),
+      ),
+    ),
+  };
+  const adapters = {
+    get: jest.fn().mockReturnValue({ id: "demo", capabilities: { sync: true } }),
   };
   return {
-    controller: new WebhooksController(prisma as never, ingestion as never),
+    controller: new WebhooksController(
+      prisma as never,
+      ingestion as never,
+      adapters as never,
+    ),
     prisma,
     ingestion,
   };
@@ -70,5 +82,44 @@ describe("WebhooksController.recruiterReplied", () => {
       NotFoundException,
     );
     expect(prisma.candidatePipeline.findFirst).not.toHaveBeenCalled();
+  });
+});
+
+describe("WebhooksController.events", () => {
+  it("applies valid events and reports invalid ones in input order", async () => {
+    const { controller, ingestion } = setup({});
+
+    const r = await controller.events("tenant-a", {
+      events: [
+        { type: "stage.changed", candidate: { email: "a@x.com" } }, // no stage
+        { type: "recruiter.replied", candidate: { atsId: "c1" }, eventId: "e2" },
+      ],
+    });
+
+    expect(ingestion.applyEvents).toHaveBeenCalledWith(
+      "tenant-a",
+      [{ type: "recruiter.replied", candidate: { atsId: "c1" }, eventId: "e2" }],
+      { source: "WEBHOOK", origin: "api" },
+    );
+    expect(r).toMatchObject({ received: 2, applied: 1, failed: 1 });
+    expect(r.results.map((x) => [x.index, x.status])).toEqual([
+      [0, "error"],
+      [1, "applied"],
+    ]);
+    expect(r.results[0].message).toBe("stage is required");
+  });
+
+  it("rejects a body without events", async () => {
+    const { controller } = setup({});
+    await expect(controller.events("tenant-a", { events: [] })).rejects.toThrow(
+      /at least one event/,
+    );
+  });
+
+  it("refuses webhooks for adapters without the capability", async () => {
+    const { controller } = setup({});
+    await expect(
+      controller.adapterWebhook("tenant-a", "demo", {}, {}),
+    ).rejects.toThrow(/does not accept webhooks/);
   });
 });

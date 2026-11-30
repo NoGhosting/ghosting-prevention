@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
+import { ApiKeys } from "../components/ApiKeys";
 
 interface Adapter {
   id: string;
   name: string;
+  capabilities?: { sync?: boolean; webhooks?: boolean; audit?: boolean };
 }
 
 export function Settings() {
@@ -37,7 +39,14 @@ export function Settings() {
             >
               <div>
                 <div style={{ fontSize: 14, fontWeight: 500 }}>{adapter.name}</div>
-                <div style={{ fontSize: 12, color: "var(--color-text-muted)" }}>ID: {adapter.id}</div>
+                <div style={{ fontSize: 12, color: "var(--color-text-muted)" }}>
+                  ID: {adapter.id}
+                  {adapter.capabilities &&
+                    ` · ${Object.entries(adapter.capabilities)
+                      .filter(([, on]) => on)
+                      .map(([c]) => c)
+                      .join(", ")}`}
+                </div>
               </div>
               <span
                 style={{
@@ -54,6 +63,8 @@ export function Settings() {
           ))}
         </div>
       </section>
+
+      <ApiKeys />
 
       <section style={{ marginBottom: 32 }}>
         <h3 style={{ fontSize: 16, fontWeight: 600, marginBottom: 12 }}>Channels</h3>
