@@ -2,6 +2,7 @@ import { Body, Controller, NotFoundException, Post } from "@nestjs/common";
 import { IsOptional, IsString } from "class-validator";
 import { PrismaService } from "../prisma/prisma.service";
 import { TenantId } from "../auth/tenant.decorator";
+import { IngestionService } from "../ingestion/ingestion.service";
 
 class RecruiterRepliedDto {
   /** Either candidatePipelineId (our DB id) or candidateAtsId (ATS external id) must be provided. */
@@ -14,15 +15,19 @@ class RecruiterRepliedDto {
   candidateAtsId?: string;
 }
 
-@Controller("webhooks/ats")
+@Controller("webhooks")
 export class WebhooksController {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private ingestion: IngestionService,
+  ) {}
 
   /**
-   * Called by an ATS adapter (or external webhook) when the recruiter has
-   * actually replied to the candidate. Resets the nudge timer.
+   * Legacy endpoint (v0.1): the recruiter has replied to the candidate.
+   * Resets the response deadline. Prefer `POST /webhooks/events` with a
+   * `recruiter.replied` event.
    */
-  @Post("recruiter-replied")
+  @Post("ats/recruiter-replied")
   async recruiterReplied(
     @TenantId() tenantId: string,
     @Body() body: RecruiterRepliedDto,
@@ -30,18 +35,8 @@ export class WebhooksController {
     const cp = await this.findCandidatePipeline(tenantId, body);
     if (!cp) throw new NotFoundException("Candidate pipeline not found");
 
-    // Reset clock; cron will reschedule based on stage rules when delay elapses.
-    const rule = await this.prisma.followUpRule.findFirst({
-      where: { stageId: cp.currentStageId, active: true },
-      orderBy: { delayDays: "asc" },
-    });
-    const nextFollowUpAt = new Date();
-    nextFollowUpAt.setDate(nextFollowUpAt.getDate() + (rule?.delayDays ?? 3));
-
-    return this.prisma.candidatePipeline.update({
-      where: { id: cp.id },
-      data: { lastContactAt: new Date(), nextFollowUpAt },
-    });
+    const updated = await this.ingestion.recordContact(cp.id);
+    return updated ?? { id: cp.id, status: cp.status, skipped: true };
   }
 
   private async findCandidatePipeline(

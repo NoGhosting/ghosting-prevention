@@ -33,8 +33,10 @@ export class AdaptersController {
         body.adapterId,
         tenantId,
         body.config,
+        body.dryRun,
       );
     } catch (err: any) {
+      if (err instanceof HttpException) throw err;
       this.logger.error(err?.stack ?? err);
       throw new HttpException(err?.message || "Sync failed", 500);
     }

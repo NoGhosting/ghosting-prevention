@@ -1,49 +1,48 @@
 import { NotFoundException } from "@nestjs/common";
 import { WebhooksController } from "./webhooks.controller";
 
-function setup(opts: { cp?: unknown; rule?: unknown }) {
+function setup(opts: { cp?: unknown; updated?: unknown }) {
   const prisma = {
     candidatePipeline: {
       findFirst: jest.fn().mockResolvedValue(opts.cp ?? null),
-      update: jest.fn().mockImplementation(({ data }) => Promise.resolve(data)),
-    },
-    followUpRule: {
-      findFirst: jest.fn().mockResolvedValue(opts.rule ?? null),
     },
   };
-  return { controller: new WebhooksController(prisma as never), prisma };
+  const ingestion = {
+    recordContact: jest
+      .fn()
+      .mockResolvedValue("updated" in opts ? opts.updated : { id: "cp-1" }),
+  };
+  return {
+    controller: new WebhooksController(prisma as never, ingestion as never),
+    prisma,
+    ingestion,
+  };
 }
 
 describe("WebhooksController.recruiterReplied", () => {
-  beforeEach(() => {
-    jest.useFakeTimers().setSystemTime(new Date("2026-11-27T12:00:00Z"));
-  });
-  afterEach(() => jest.useRealTimers());
-
-  it("resets lastContactAt and schedules the next check by the stage rule delay", async () => {
-    const { controller } = setup({
-      cp: { id: "cp-1", currentStageId: "stage-1" },
-      rule: { delayDays: 5 },
+  it("resets the deadline through the ingestion service", async () => {
+    const { controller, ingestion } = setup({
+      cp: { id: "cp-1", status: "ACTIVE" },
+      updated: { id: "cp-1", lastContactAt: new Date() },
     });
 
     const result = await controller.recruiterReplied("tenant-a", {
       candidatePipelineId: "cp-1",
     });
 
-    expect(result).toEqual({
-      lastContactAt: new Date("2026-11-27T12:00:00Z"),
-      nextFollowUpAt: new Date("2026-12-02T12:00:00Z"),
-    });
+    expect(ingestion.recordContact).toHaveBeenCalledWith("cp-1");
+    expect(result).toMatchObject({ id: "cp-1" });
   });
 
-  it("falls back to a 3-day delay when the stage has no active rule", async () => {
-    const { controller } = setup({ cp: { id: "cp-1", currentStageId: "s" } });
+  it("reports closed processes as skipped", async () => {
+    const { controller } = setup({
+      cp: { id: "cp-1", status: "HIRED" },
+      updated: null,
+    });
 
-    const result = (await controller.recruiterReplied("tenant-a", {
-      candidatePipelineId: "cp-1",
-    })) as unknown as { nextFollowUpAt: Date };
-
-    expect(result.nextFollowUpAt).toEqual(new Date("2026-11-30T12:00:00Z"));
+    expect(
+      await controller.recruiterReplied("tenant-a", { candidatePipelineId: "cp-1" }),
+    ).toEqual({ id: "cp-1", status: "HIRED", skipped: true });
   });
 
   it("looks candidates up within the caller's tenant only", async () => {
