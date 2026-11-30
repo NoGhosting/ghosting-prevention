@@ -1,5 +1,6 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
+import { createHash, randomBytes } from "node:crypto";
 
 const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
 const prisma = new PrismaClient({ adapter });
@@ -10,12 +11,13 @@ async function main() {
   // Tenant
   const tenant = await prisma.tenant.upsert({
     where: { slug: "demo" },
-    update: {},
+    update: { escalationEmail: "talent-lead@demo.example.com" },
     create: {
       id: "demo-tenant",
       name: "Demo Company",
       slug: "demo",
       domain: "demo.example.com",
+      escalationEmail: "talent-lead@demo.example.com",
     },
   });
   console.log(`  Tenant: ${tenant.name}`);
@@ -50,6 +52,23 @@ async function main() {
   }
   console.log(`  Users: ${usersData.length} upserted`);
 
+  // Manager — escalation owner for both demo recruiters
+  const manager = await prisma.recruiter.upsert({
+    where: {
+      email_tenantId: {
+        email: "head.of.talent@demo.example.com",
+        tenantId: tenant.id,
+      },
+    },
+    update: { name: "Hanna Head of Talent" },
+    create: {
+      id: "demo-manager-1",
+      tenantId: tenant.id,
+      email: "head.of.talent@demo.example.com",
+      name: "Hanna Head of Talent",
+    },
+  });
+
   // Recruiters — anti-ghosting nudges target these people
   const recruitersData = [
     {
@@ -69,18 +88,21 @@ async function main() {
   for (const r of recruitersData) {
     const rec = await prisma.recruiter.upsert({
       where: { email_tenantId: { email: r.email, tenantId: tenant.id } },
-      update: { name: r.name, atsId: r.atsId },
+      update: { name: r.name, atsId: r.atsId, managerId: manager.id },
       create: {
         id: r.id,
         tenantId: tenant.id,
         email: r.email,
         name: r.name,
         atsId: r.atsId,
+        managerId: manager.id,
       },
     });
     recruiterIdByAtsId[r.atsId] = rec.id;
   }
-  console.log(`  Recruiters: ${recruitersData.length} upserted`);
+  console.log(
+    `  Recruiters: ${recruitersData.length} upserted (manager: ${manager.name})`,
+  );
 
   // Pipeline
   const pipelineId = "demo-pipeline-1";
@@ -97,12 +119,13 @@ async function main() {
   });
 
   // Stages
+  // slaDays = response deadline for candidates at this stage
   const stagesData = [
-    { name: "Applied", order: 0 },
-    { name: "Phone Screen", order: 1 },
-    { name: "Technical Interview", order: 2 },
-    { name: "Final Round", order: 3 },
-    { name: "Offer", order: 4 },
+    { name: "Applied", order: 0, slaDays: 3 },
+    { name: "Phone Screen", order: 1, slaDays: 5 },
+    { name: "Technical Interview", order: 2, slaDays: 5 },
+    { name: "Final Round", order: 3, slaDays: 3 },
+    { name: "Offer", order: 4, slaDays: 2 },
   ];
 
   const stages: Record<string, string> = {};
@@ -110,12 +133,18 @@ async function main() {
     const stageId = `demo-stage-${s.name.toLowerCase().replace(/\s+/g, "-")}`;
     const stage = await prisma.stage.upsert({
       where: { id: stageId },
-      update: { name: s.name, order: s.order, pipelineId: pipeline.id },
+      update: {
+        name: s.name,
+        order: s.order,
+        pipelineId: pipeline.id,
+        slaDays: s.slaDays,
+      },
       create: {
         id: stageId,
         pipelineId: pipeline.id,
         name: s.name,
         order: s.order,
+        slaDays: s.slaDays,
       },
     });
     stages[s.name] = stage.id;
@@ -358,7 +387,11 @@ async function main() {
         currentStageId: stages[c.stage],
         assignedRecruiterId: recruiterIdByAtsId[c.recruiterAtsId],
         lastContactAt: lastContact,
+        stageEnteredAt: lastContact,
+        responseDueAt: nextFollowUp,
         nextFollowUpAt: nextFollowUp,
+        reminderSentAt: null,
+        escalatedAt: null,
         status: c.status,
       },
       create: {
@@ -367,7 +400,11 @@ async function main() {
         currentStageId: stages[c.stage],
         assignedRecruiterId: recruiterIdByAtsId[c.recruiterAtsId],
         lastContactAt: lastContact,
+        stageEnteredAt: lastContact,
+        responseDueAt: nextFollowUp,
         nextFollowUpAt: nextFollowUp,
+        reminderSentAt: null,
+        escalatedAt: null,
         status: c.status,
       },
     });
@@ -470,6 +507,26 @@ async function main() {
     },
   });
   console.log("  Channel config: EMAIL configured");
+
+  // API key for webhooks / CSV import. Rotated on every seed run; only the
+  // hash is stored, so this is the only time the plaintext is visible.
+  const apiKey = `ng_${randomBytes(24).toString("base64url")}`;
+  await prisma.apiKey.upsert({
+    where: { id: "demo-api-key" },
+    update: {
+      hashedKey: createHash("sha256").update(apiKey).digest("hex"),
+      prefix: apiKey.slice(0, 8),
+      revokedAt: null,
+    },
+    create: {
+      id: "demo-api-key",
+      tenantId: tenant.id,
+      name: "Seed key",
+      hashedKey: createHash("sha256").update(apiKey).digest("hex"),
+      prefix: apiKey.slice(0, 8),
+    },
+  });
+  console.log(`  API key (shown once): ${apiKey}`);
 
   console.log("\nDone! Database seeded successfully.");
 }

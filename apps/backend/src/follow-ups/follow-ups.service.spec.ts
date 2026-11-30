@@ -2,16 +2,26 @@ import { FollowUpsService } from "./follow-ups.service";
 
 const OLD_NEXT = new Date("2026-11-20T00:00:00Z");
 
+const PAST_DUE = new Date("2026-11-19T00:00:00Z");
+
 function makeCp(
-  rules: Array<{ id: string; maxAttempts: number }>,
+  rules: Array<{ id: string; maxAttempts: number; escalate?: boolean }>,
   lastContactAt: Date | null = null,
+  extra: Record<string, unknown> = {},
 ) {
   return {
     id: "cp-1",
     nextFollowUpAt: OLD_NEXT,
     lastContactAt,
+    responseDueAt: PAST_DUE,
+    reminderSentAt: null,
+    escalatedAt: null,
     candidate: { name: "Jan Kowalski" },
-    stage: { followUpRules: rules },
+    stage: {
+      slaDays: null,
+      followUpRules: rules.map((r) => ({ escalate: false, ...r })),
+    },
+    ...extra,
   };
 }
 
@@ -52,6 +62,7 @@ describe("FollowUpsService.scheduleOverdueFollowUps", () => {
     );
     expect(queue.add).toHaveBeenCalledWith("send-follow-up", {
       candidatePipelineId: "cp-1",
+      kind: "NUDGE",
       ruleId: "rule-1",
       attemptNumber: 1,
     });
@@ -102,6 +113,7 @@ describe("FollowUpsService.scheduleOverdueFollowUps", () => {
     expect(prisma.followUpLog.count).toHaveBeenCalledWith({
       where: {
         candidatePipelineId: "cp-1",
+        kind: "NUDGE",
         deliveredAt: { not: null },
         sentAt: { gte: lastContactAt },
       },
@@ -116,7 +128,7 @@ describe("FollowUpsService.scheduleOverdueFollowUps", () => {
     await service.scheduleOverdueFollowUps();
 
     expect(prisma.followUpLog.count).toHaveBeenCalledWith({
-      where: { candidatePipelineId: "cp-1", deliveredAt: { not: null } },
+      where: { candidatePipelineId: "cp-1", kind: "NUDGE", deliveredAt: { not: null } },
     });
   });
 
@@ -129,9 +141,58 @@ describe("FollowUpsService.scheduleOverdueFollowUps", () => {
     expect(await service.scheduleOverdueFollowUps()).toEqual({ scheduled: 0 });
     expect(prisma.candidatePipeline.update).toHaveBeenCalledWith({
       where: { id: "cp-1" },
-      data: { status: "GHOSTED" },
+      data: { status: "GHOSTED", nextFollowUpAt: null },
     });
     expect(queue.add).not.toHaveBeenCalled();
+  });
+
+  it("sends one reminder before the deadline", async () => {
+    const { service, queue } = setup({
+      cps: [makeCp([], null, { responseDueAt: new Date("2099-01-01"), stage: { slaDays: 3, followUpRules: [] } })],
+    });
+
+    expect(await service.scheduleOverdueFollowUps()).toEqual({ scheduled: 1 });
+    expect(queue.add).toHaveBeenCalledWith("send-follow-up", {
+      candidatePipelineId: "cp-1",
+      kind: "REMINDER",
+      attemptNumber: 0,
+    });
+  });
+
+  it("moves the cursor to the deadline after the reminder went out", async () => {
+    const due = new Date("2099-01-01");
+    const { service, prisma, queue } = setup({
+      cps: [
+        makeCp([{ id: "rule-1", maxAttempts: 3 }], null, {
+          responseDueAt: due,
+          reminderSentAt: new Date(),
+        }),
+      ],
+    });
+
+    await service.scheduleOverdueFollowUps();
+
+    expect(prisma.candidatePipeline.updateMany).toHaveBeenCalledWith({
+      where: { id: "cp-1", nextFollowUpAt: OLD_NEXT },
+      data: { nextFollowUpAt: due },
+    });
+    expect(queue.add).not.toHaveBeenCalled();
+  });
+
+  it("escalates instead of ghosting when the rule asks for it", async () => {
+    const { service, queue, prisma } = setup({
+      cps: [makeCp([{ id: "rule-1", maxAttempts: 2, escalate: true }])],
+      ignoredNudges: 2,
+    });
+
+    expect(await service.scheduleOverdueFollowUps()).toEqual({ scheduled: 1 });
+    expect(queue.add).toHaveBeenCalledWith("send-follow-up", {
+      candidatePipelineId: "cp-1",
+      kind: "ESCALATION",
+      ruleId: "rule-1",
+      attemptNumber: 2,
+    });
+    expect(prisma.candidatePipeline.update).not.toHaveBeenCalled();
   });
 
   it("scopes the scan to a tenant when tenantId is given", async () => {

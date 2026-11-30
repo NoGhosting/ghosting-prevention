@@ -12,6 +12,8 @@ model Tenant {
   name      String
   slug      String   @unique
   domain    String?
+  /// Fallback escalation recipient when a recruiter has no manager.
+  escalationEmail String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -20,6 +22,7 @@ model Tenant {
   pipelines   Pipeline[]
   candidates  Candidate[]
   channels    ChannelConfig[]
+  apiKeys     ApiKey[]
 
   @@map("tenants")
 }
@@ -54,11 +57,15 @@ model Recruiter {
   name      String?
   atsId     String?  // external ID in the ATS for sync mapping
   slackId   String?  // future: Slack user ID for DM nudges
+  /// Escalation owner: receives an escalation when this recruiter ignores nudges.
+  managerId String?
   active    Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   tenant            Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  manager           Recruiter?          @relation("RecruiterManager", fields: [managerId], references: [id], onDelete: SetNull)
+  reports           Recruiter[]         @relation("RecruiterManager")
   candidatePipelines CandidatePipeline[]
 
   @@unique([email, tenantId])
@@ -90,11 +97,18 @@ model Stage {
   name       String
   order      Int
   pipelineId String
+  /// Response deadline in days for candidates at this stage. Null falls back
+  /// to the shortest active rule delayDays, then 3 days.
+  slaDays           Int?
+  /// How long before the deadline the recruiter gets a reminder.
+  remindBeforeHours Int      @default(24)
   createdAt  DateTime @default(now())
 
   pipeline    Pipeline       @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
   followUpRules FollowUpRule[]
   candidatePipelines CandidatePipeline[]
+  stageEventsFrom StageEvent[] @relation("StageEventFrom")
+  stageEventsTo   StageEvent[] @relation("StageEventTo")
 
   @@map("stages")
 }
@@ -125,7 +139,11 @@ model CandidatePipeline {
   currentStageId      String
   assignedRecruiterId String?   // recruiter responsible — nudges go to them
   lastContactAt       DateTime? // last time recruiter contacted candidate (resets nudge timer)
-  nextFollowUpAt      DateTime? // when the next nudge to recruiter is scheduled
+  stageEnteredAt      DateTime  @default(now())
+  responseDueAt       DateTime? // response deadline: recruiter must contact the candidate by then
+  nextFollowUpAt      DateTime? // scheduler cursor: when the cron scan should look at this row next
+  reminderSentAt      DateTime? // pre-deadline reminder sent for the current deadline
+  escalatedAt         DateTime? // escalation sent for the current deadline
   status              CandidateStatus @default(ACTIVE)
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
@@ -135,6 +153,7 @@ model CandidatePipeline {
   stage     Stage     @relation(fields: [currentStageId], references: [id])
   assignedRecruiter Recruiter? @relation(fields: [assignedRecruiterId], references: [id], onDelete: SetNull)
   followUpLogs FollowUpLog[]
+  stageEvents  StageEvent[]
 
   @@unique([candidateId, pipelineId])
   @@index([nextFollowUpAt])
@@ -176,11 +195,44 @@ enum ChannelType {
   ATS_MESSAGE
 }
 
-// Log of every follow-up sent
+enum IngestSource {
+  SYNC
+  CSV
+  WEBHOOK
+  MANUAL
+}
+
+// Append-only history of stage / status changes (powers time-in-stage reports)
+model StageEvent {
+  id                  String           @id @default(cuid())
+  candidatePipelineId String
+  fromStageId         String?
+  toStageId           String?
+  status              CandidateStatus?
+  source              IngestSource
+  occurredAt          DateTime         @default(now())
+
+  candidatePipeline CandidatePipeline @relation(fields: [candidatePipelineId], references: [id], onDelete: Cascade)
+  fromStage         Stage?            @relation("StageEventFrom", fields: [fromStageId], references: [id], onDelete: SetNull)
+  toStage           Stage?            @relation("StageEventTo", fields: [toStageId], references: [id], onDelete: SetNull)
+
+  @@index([candidatePipelineId, occurredAt])
+  @@map("stage_events")
+}
+
+enum NotificationKind {
+  REMINDER   // before the response deadline
+  NUDGE      // after the deadline, per follow-up rule
+  ESCALATION // to the recruiter's manager after ignored nudges
+}
+
+// Log of every reminder / nudge / escalation sent
 model FollowUpLog {
   id                  String   @id @default(cuid())
   candidatePipelineId String
-  ruleId              String
+  ruleId              String?
+  kind                NotificationKind @default(NUDGE)
+  recipientEmail      String?
   channelType         ChannelType
   attemptNumber       Int
   sentAt              DateTime @default(now())
@@ -189,7 +241,9 @@ model FollowUpLog {
   failureReason       String?
 
   candidatePipeline CandidatePipeline @relation(fields: [candidatePipelineId], references: [id], onDelete: Cascade)
-  rule              FollowUpRule      @relation(fields: [ruleId], references: [id])
+  rule              FollowUpRule?     @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+
+  @@index([candidatePipelineId, kind, sentAt])
 
   @@map("follow_up_logs")
 }
@@ -208,4 +262,22 @@ model ChannelConfig {
 
   @@unique([tenantId, channelType])
   @@map("channel_configs")
+}
+
+// Per-tenant API key for webhooks / imports from external systems.
+// Only the sha256 hash is stored; the plaintext key is shown once on creation.
+model ApiKey {
+  id         String    @id @default(cuid())
+  tenantId   String
+  name       String
+  prefix     String    // first characters of the key, for display ("ng_ab12…")
+  hashedKey  String    @unique
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("api_keys")
 }

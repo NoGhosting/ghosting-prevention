@@ -5,6 +5,8 @@ const navItems = [
   { to: "/pipelines", label: "Pipelines" },
   { to: "/candidates", label: "Candidates" },
   { to: "/rules", label: "Follow-up Rules" },
+  { to: "/reports", label: "Reports" },
+  { to: "/import", label: "Import CSV" },
   { to: "/settings", label: "Settings" },
 ];
 

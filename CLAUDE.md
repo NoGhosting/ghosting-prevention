@@ -19,7 +19,10 @@ Turborepo monorepo with npm workspaces:
 
 - **npm workspaces** — zero extra tooling, any Node 20+ user can `npm install` and go
 - **Multi-tenant from day one** — each company is a Tenant, all queries scoped by tenantId
-- **ATS adapters are plugins** — register via `registerAdapter()`, implement `AtsAdapter` interface
+- **ATS adapters are plugins** — register via `registerAdapter()`, implement `AtsAdapter` interface with declared `capabilities` (`sync` / `webhooks` / `audit`)
+- **One write path** — every source (adapter sync, CSV import, webhook events) goes through `IngestionService` (`apps/backend/src/ingestion/`); snapshots are `AtsSyncResult`, pushed changes are `AtsEvent` (`packages/shared`)
+- **Deadlines** — `CandidatePipeline.responseDueAt` is the response deadline; `nextFollowUpAt` is only the scheduler cursor. `decideNextAction` (follow-ups.utils.ts) picks REMINDER / NUDGE / ESCALATE / GHOST
+- **Auth** — dashboard uses the `x-tenant-id` placeholder; external callers use per-tenant API keys (`Authorization: Bearer ng_…`); `@RequireApiKey()` routes (webhooks) reject `x-tenant-id`
 - **BullMQ for scheduling** — follow-up jobs are scheduled with delays, processed by workers
 - **Cron every 15min** — scans for overdue follow-ups and enqueues them
 - **Self-hosted + SaaS-ready** — Docker Compose for self-hosted, multi-tenant for SaaS
@@ -34,6 +37,10 @@ npm run db:push       # push schema to DB
 npm run db:generate   # generate Prisma client
 docker compose up -d  # full deployment
 ```
+
+## Docs
+
+`ROADMAP.md`, `CONTRIBUTING.md` (adapter guide), `docs/` (domain model, integration diagnosis, CSV import, webhooks, process report).
 
 ## Target Users
 

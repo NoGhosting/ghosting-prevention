@@ -5,6 +5,8 @@ import { Pipelines } from "./pages/Pipelines";
 import { Candidates } from "./pages/Candidates";
 import { Rules } from "./pages/Rules";
 import { Settings } from "./pages/Settings";
+import { Import } from "./pages/Import";
+import { Reports } from "./pages/Reports";
 
 export function App() {
   return (
@@ -14,6 +16,8 @@ export function App() {
         <Route path="/pipelines" element={<Pipelines />} />
         <Route path="/candidates" element={<Candidates />} />
         <Route path="/rules" element={<Rules />} />
+        <Route path="/reports" element={<Reports />} />
+        <Route path="/import" element={<Import />} />
         <Route path="/settings" element={<Settings />} />
       </Route>
     </Routes>

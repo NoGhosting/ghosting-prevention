@@ -32,16 +32,77 @@ Types: `feat`, `fix`, `refactor`, `test`, `docs`, `ci`, `chore`.
 
 ## Adding an ATS adapter
 
-Adapters are the most valuable contribution: each one connects No Ghosting to another ATS.
+Adapters are the most valuable contribution: each one connects No Ghosting to another ATS. Check [ROADMAP.md](ROADMAP.md#2-integrations) for what's planned.
 
-1. Create `packages/adapters/src/<ats-id>-adapter.ts` implementing `AtsAdapter` (see [`base.ts`](packages/adapters/src/base.ts)):
-   - `testConnection(config)`: verify credentials against the ATS API
-   - `sync(config)`: return pipelines, recruiters and candidates as `AtsSyncResult`; report per-entity problems in `errors` instead of throwing
-2. Export it from [`packages/adapters/src/index.ts`](packages/adapters/src/index.ts).
-3. Register it in [`apps/backend/src/adapters/adapters.service.ts`](apps/backend/src/adapters/adapters.service.ts) with `registerAdapter()`.
-4. Use [`demo-adapter.ts`](packages/adapters/src/demo-adapter.ts) as a reference, and add tests that cover mapping from the ATS's data to `AtsSyncResult`.
+### How adapters fit in
 
-Never commit real API credentials. Adapters receive their config (API URL, keys) at runtime through the `config` argument, so nothing ATS-specific should be hardcoded.
+An adapter **only translates data**. It maps one ATS onto two canonical formats from [`packages/shared/src/types.ts`](packages/shared/src/types.ts):
+
+| Format | Meaning | Produced by |
+|---|---|---|
+| `AtsSyncResult` | Full **snapshot**: pipelines + stages, recruiters (+ `managerEmail`), candidates | `sync()` (pull) |
+| `AtsEvent[]` | Individual **changes**: `candidate.upserted`, `stage.changed`, `status.changed`, `recruiter.replied` | `parseWebhook()` (push) |
+
+Everything after that is shared and not your concern: persisting, matching existing records, stage history, deadlines, reminders, escalation and reporting all happen in the backend's `IngestionService` ([`apps/backend/src/ingestion/`](apps/backend/src/ingestion/)). Read [docs/domain-model.md](docs/domain-model.md) to see what your data turns into.
+
+Two reference implementations:
+- [`demo-adapter.ts`](packages/adapters/src/demo-adapter.ts): the minimal `sync` adapter
+- [`csv/`](packages/adapters/src/csv/): a real mapping from messy input to `AtsSyncResult`, with per-row errors and tests
+
+### The interface
+
+```typescript
+export interface AtsAdapter {
+  readonly id: string;                 // "recruitee", "taleo", …
+  readonly name: string;               // "Recruitee"
+  readonly capabilities: { sync?: boolean; webhooks?: boolean; audit?: boolean };
+
+  testConnection(config): Promise<boolean>;
+  sync?(config): Promise<AtsSyncResult>;
+  parseWebhook?(webhook: { headers; body; rawBody? }, config): Promise<AtsEvent[]>;
+  audit?(config): Promise<AuditFinding[]>;   // planned module, see ROADMAP
+}
+```
+
+Implement only what the ATS supports and declare it in `capabilities`. The backend never calls a method whose capability isn't set.
+
+### Steps
+
+1. Create `packages/adapters/src/<ats-id>/` with `<ats-id>-adapter.ts`, a mapping module, and tests.
+2. **`testConnection(config)`**: call a cheap authenticated endpoint and return `true`/`false`. Don't throw on wrong credentials.
+3. **`sync(config)`** (if the ATS has a list API):
+   - Jobs/requisitions become `pipelines`; their workflow steps become `stages` (`order` = position).
+   - Users who own candidates become `recruiters`. Add `managerEmail` if the ATS knows the hierarchy; it's used for escalation.
+   - Applications become `candidates` with `pipelineAtsId`, `currentStage` (the stage's `atsId`), `assignedRecruiterAtsId` (or `assignedRecruiterEmail`), and `lastContactAt` if the ATS tracks the last outbound message.
+   - Hired / rejected / withdrawn applications: set `status`. No Ghosting stops monitoring them.
+   - Problems with single records go into `errors` (`{ entity, atsId, message }`). Don't throw; one bad record must not break the sync.
+   - Paginate and respect rate limits.
+4. **`parseWebhook(webhook, config)`** (if the ATS sends webhooks):
+   - **Verify the signature first** (HMAC with the webhook secret from `config`, using `rawBody`). Throw on a bad signature.
+   - Map each payload to zero or more `AtsEvent`s. Return `[]` for event types you don't care about.
+   - Set `eventId` (the ATS's delivery id) and `occurredAt` (when the change happened in the ATS, not when it arrived).
+   - The backend exposes it at `POST /api/webhooks/<ats-id>`.
+5. Export it from [`packages/adapters/src/index.ts`](packages/adapters/src/index.ts) and register it in [`apps/backend/src/adapters/adapters.service.ts`](apps/backend/src/adapters/adapters.service.ts) with `registerAdapter()`.
+6. Document it in `docs/adapters/<ats-id>.md`: required credentials and scopes, how to create them in the ATS, field mapping, webhook setup, and known limitations.
+
+### Testing
+
+- **No live API calls in tests or CI.** Record real (anonymized) API responses and webhook payloads as JSON fixtures next to the tests, and test the mapping functions on them.
+- Cover at least: a normal snapshot, pagination, a closed application (`status`), a record with missing data (should land in `errors`), webhook signature valid/invalid, and an ignored webhook type.
+- `packages/adapters` uses Jest: `npm test -w @no-ghosting/adapters`.
+- To try it end-to-end: run the stack, then `POST /api/adapters/sync` with `{ "adapterId": "<id>", "config": {…}, "dryRun": true }` to preview what would be imported.
+
+### Checklist before opening the PR
+
+- [ ] `capabilities` matches the implemented methods
+- [ ] Credentials only come from `config`; nothing ATS-specific is hardcoded, nothing secret is logged
+- [ ] Per-record problems are reported in `errors`, not thrown
+- [ ] Webhook signatures are verified (if `webhooks`)
+- [ ] Fixture-based tests, no network access in tests
+- [ ] `docs/adapters/<id>.md` written
+- [ ] `npm run build && npm test` passes
+
+Never commit real API credentials or unanonymized candidate data.
 
 ## Questions
 

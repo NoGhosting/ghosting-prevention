@@ -26,6 +26,31 @@ export class PipelinesService {
     return pipeline;
   }
 
+  /**
+   * Set a stage's response SLA. Applies to deadlines computed from now on
+   * (next contact / stage change); existing deadlines are not rewritten.
+   */
+  async updateStageSla(
+    tenantId: string,
+    stageId: string,
+    data: { slaDays?: number | null; remindBeforeHours?: number },
+  ) {
+    const stage = await this.prisma.stage.findFirst({
+      where: { id: stageId, pipeline: { tenantId } },
+      select: { id: true },
+    });
+    if (!stage) throw new NotFoundException("Stage not found");
+    return this.prisma.stage.update({
+      where: { id: stageId },
+      data: {
+        ...(data.slaDays !== undefined && { slaDays: data.slaDays }),
+        ...(data.remindBeforeHours !== undefined && {
+          remindBeforeHours: data.remindBeforeHours,
+        }),
+      },
+    });
+  }
+
   async getStats(tenantId: string) {
     const [total, active, ghosted] = await Promise.all([
       this.prisma.candidatePipeline.count({

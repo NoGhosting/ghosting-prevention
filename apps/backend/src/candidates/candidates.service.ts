@@ -1,9 +1,17 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
+import { IngestionService } from "../ingestion/ingestion.service";
 
 @Injectable()
 export class CandidatesService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private ingestion: IngestionService,
+  ) {}
 
   async findAll(tenantId: string, status?: string) {
     return this.prisma.candidate.findMany({
@@ -45,26 +53,29 @@ export class CandidatesService {
     return candidate;
   }
 
-  /** Mark that recruiter contacted the candidate (resets follow-up timer) */
+  /**
+   * Mark that the recruiter contacted the candidate: restarts the response
+   * deadline (stage SLA, or `slaDaysOverride` days) and reopens GHOSTED processes.
+   */
   async markContacted(
     tenantId: string,
     candidatePipelineId: string,
-    delayDays: number,
+    slaDaysOverride?: number,
   ) {
     const cp = await this.prisma.candidatePipeline.findFirst({
       where: { id: candidatePipelineId, candidate: { tenantId } },
+      select: { id: true, status: true },
     });
     if (!cp) throw new NotFoundException("Candidate pipeline not found");
 
-    const nextFollowUp = new Date();
-    nextFollowUp.setDate(nextFollowUp.getDate() + delayDays);
-
-    return this.prisma.candidatePipeline.update({
-      where: { id: candidatePipelineId },
-      data: {
-        lastContactAt: new Date(),
-        nextFollowUpAt: nextFollowUp,
-      },
-    });
+    const updated = await this.ingestion.recordContact(
+      cp.id,
+      new Date(),
+      slaDaysOverride,
+    );
+    if (!updated) {
+      throw new BadRequestException(`Process is ${cp.status}; nothing to reset`);
+    }
+    return updated;
   }
 }

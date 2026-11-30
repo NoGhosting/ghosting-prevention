@@ -3,7 +3,7 @@
 [![CI](https://github.com/oskartrapczynski/no-ghosting/actions/workflows/ci.yml/badge.svg)](https://github.com/oskartrapczynski/no-ghosting/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-> **Status: Early Access (v0.1).** The core engine works end-to-end; ATS integrations and additional channels are under active development. Looking for **3 pilot companies**. [See the offer ↓](#-pilot-program--3-spots)
+> **Status: Early Access.** The core engine works end-to-end **without any ATS integration** (CSV import + webhook API). Dedicated ATS adapters and additional channels are under active development. Looking for **3 pilot companies**. [See the offer ↓](#-pilot-program-3-spots)
 
 Open-source platform that keeps recruiters from going silent on candidates. When a candidate has waited too long at any pipeline stage, No Ghosting **automatically nudges the responsible recruiter** and flags the candidate if the nudges keep being ignored.
 
@@ -35,34 +35,44 @@ Candidates apply, interview, and then hear nothing. Usually it isn't bad intent:
 
 ## How it works
 
-1. **Sync** candidates, pipelines and stages from your ATS (via adapter plugins)
-2. **Monitor** time since last contact per candidate, per stage
-3. **Nudge the assigned recruiter** (email today; SMS and ATS messaging planned) when a stage's deadline passes
-4. **Reset the clock** automatically when the recruiter replies (ATS webhook)
-5. **Flag**: after N ignored nudges the candidate is marked as `GHOSTED` (manager escalation is on the roadmap)
+1. **Get candidate data in.** No ATS integration needed to start:
+   - **CSV import**: upload an export from your ATS or a spreadsheet ([format](docs/csv-import.md))
+   - **Webhook / REST API**: push stage and status changes from any system, e.g. Zapier, Make, a script, or an ATS webhook ([events](docs/webhooks.md))
+   - **ATS adapters**: plugins that sync directly with an ATS (see [Roadmap](ROADMAP.md))
+2. **Deadlines per stage.** Every stage has a response SLA ("reply within 3 days"). Each contact or stage change restarts the clock.
+3. **Reminder before the deadline.** The assigned recruiter gets a heads-up (default 24h before).
+4. **Nudges after it.** Follow-up rules per stage nudge the recruiter until they respond.
+5. **Escalation.** When nudges are ignored, the recruiter's manager is notified and the candidate is flagged `GHOSTED`.
+6. **Process report.** See time in stage, overdue candidates, and per-recruiter workload; export to CSV.
 
-The tool doesn't replace the human touch. It makes sure the recruiter remembers to reply.
+The tool doesn't replace the human touch. It makes sure the recruiter remembers to reply. Messages go to recruiters, never to candidates (candidate-facing messaging is planned as an opt-in module with recruiter approval).
 
 ## Preview
 
 📸 **Screenshots and a short demo GIF are coming soon.** Until then, you can run the dashboard locally with demo data in a few minutes: see [Quick start](#quick-start).
 
-## Roadmap
+## What works today
 
-| Area | Status |
+| Area | |
 | --- | --- |
-| Multi-tenant core (tenants, recruiters, pipelines, stages, candidates) | ✅ Done |
-| Follow-up rules per stage (CRUD, templates with variables) | ✅ Done |
-| Scheduling engine (cron scan every 15 min + BullMQ delayed jobs) | ✅ Done |
-| Recruiter nudges via email (SMTP) | ✅ Done |
-| ATS webhook: `recruiter-replied` resets the timer | ✅ Done |
-| Dashboard (pipelines, candidates, rules, settings) | ✅ Done |
-| Demo ATS adapter + seed data | ✅ Done |
-| Authentication & user roles | 🚧 In progress |
-| ATS adapters: Taleo, iCIMS, Workday, SuccessFactors | 🔜 Planned (driven by pilot needs) |
-| Manager escalation after max attempts (recipient configurable per company structure) | 🔜 Planned (shaped with pilot partners) |
-| SMS / Slack / ATS-message channels | 🔜 Planned |
-| Analytics: response times, SLA compliance, ghosting rate | 🔜 Planned |
+| Multi-tenant domain model: candidates, processes, stages with SLAs, owners and managers, stage history ([docs](docs/domain-model.md)) | ✅ |
+| CSV import with dry-run preview, per-row validation, safe re-imports ([docs](docs/csv-import.md)) | ✅ |
+| Webhook / REST API for candidate, stage and status changes, secured with per-tenant API keys ([docs](docs/webhooks.md)) | ✅ |
+| Adapter plugin interface (`sync` / `webhooks` / `audit` capabilities) + demo adapter | ✅ |
+| Reminders before the deadline, rule-based nudges after it | ✅ |
+| Escalation to the recruiter's manager (or a company-wide address), then `GHOSTED` flag | ✅ |
+| Process report (time in stage, overdue, within-SLA rate, recruiter workload) + CSV export ([docs](docs/process-report.md)) | ✅ |
+| Dashboard: overview + overdue list, pipelines, candidates, rules & SLAs, import, reports, API keys | ✅ |
+| Email delivery (SMTP) | ✅ |
+
+## Planned
+
+- **First ATS adapter** for an ATS with a public API and a trial, then adapters for design partners' ATSs (Taleo, iCIMS, Workday, SuccessFactors)
+- **ATS configuration audit**: e.g. auto-replies disabled, missing rejection templates
+- **Candidate-facing messages** (optional, every message approved by the recruiter)
+- Real authentication & user roles, Slack/SMS channels, weekly digest
+
+Details, priorities and status: **[ROADMAP.md](ROADMAP.md)**. Background on why the MVP starts without an ATS: [docs/integration-diagnosis.md](docs/integration-diagnosis.md).
 
 ## Architecture
 
@@ -96,6 +106,7 @@ cp .env.example .env
 docker compose up -d postgres redis
 
 # 3. Create schema and (optionally) seed demo data
+#    (the seed prints an API key for the demo tenant)
 npm run db:push
 npm run db:seed
 
@@ -108,14 +119,21 @@ API: http://localhost:3001/api/health
 
 Full deployment: `docker compose up -d`
 
+> [!TIP]
+> **Ports 5432 / 6379 already taken** (e.g. by another project's Postgres or Redis)? Set different host ports in `.env` before `docker compose up`: `POSTGRES_PORT=5433` and `REDIS_PORT=6380`, and change the port in `DATABASE_URL` to match. Each project keeps its own containers and volumes.
+
 > [!WARNING]
-> **Not production-ready yet.** Authentication is currently a placeholder: tenants are resolved from the `x-tenant-id` header and the dashboard uses a hardcoded demo tenant. Run it locally or in a private network only, and don't expose it to the internet until real auth lands (see [Roadmap](#roadmap)). Pilot deployments get proper auth set up as part of the implementation.
+> **Not production-ready yet.** Dashboard authentication is currently a placeholder: tenants are resolved from the `x-tenant-id` header and the dashboard uses a hardcoded demo tenant. (Webhooks already require per-tenant API keys.) Run it locally or in a private network only, and don't expose it to the internet until real auth lands (see [ROADMAP.md](ROADMAP.md)). Pilot deployments get proper auth set up as part of the implementation.
 
 ## Key concepts
 
-### ATS adapters
+### Getting data in
 
-Plugin-based: each adapter syncs pipelines, candidates and recruiters from a specific ATS.
+Every source maps onto the same internal model and goes through one ingestion path, so deadlines and history work identically for all of them:
+
+- **CSV import**: dashboard → *Import CSV*, or `POST /api/import/csv` ([docs/csv-import.md](docs/csv-import.md))
+- **Webhook / REST API**: `POST /api/webhooks/events` with `candidate.upserted`, `stage.changed`, `status.changed`, `recruiter.replied` events ([docs/webhooks.md](docs/webhooks.md))
+- **ATS adapters**: plugins that translate one ATS into the same format:
 
 ```typescript
 import type { AtsAdapter } from "@no-ghosting/adapters";
@@ -123,26 +141,28 @@ import type { AtsAdapter } from "@no-ghosting/adapters";
 export const myAtsAdapter: AtsAdapter = {
   id: "my-ats",
   name: "My ATS",
+  capabilities: { sync: true, webhooks: true },
   async testConnection(config) { /* ... */ },
-  async sync(config) { /* ... */ },
+  async sync(config) { /* → AtsSyncResult snapshot */ },
+  async parseWebhook(webhook, config) { /* → AtsEvent[] */ },
 };
 ```
 
-Built-in: `demo`. Enterprise adapters are planned and will be prioritized by pilot partners' needs.
+Built-in: `demo`. See [CONTRIBUTING.md](CONTRIBUTING.md#adding-an-ats-adapter) to write one.
 
-### Follow-up rules
+### Deadlines and follow-up rules
 
-Configured per pipeline stage:
+Each **stage** has a response SLA (*reply within N days*, *remind H hours before*), set on the *Follow-up Rules* page. If no SLA is set, the shortest rule delay is used. Reminders and nudges start once a stage has an SLA or a rule.
 
-- **delayDays**: days of silence before the recruiter gets nudged
-- **channelType**: `EMAIL`, `SMS` or `ATS_MESSAGE`
-- **templateSubject / templateBody**: support `{{recruiterName}}`, `{{candidateName}}`, `{{stageName}}`, `{{daysSilent}}`, `{{attemptNumber}}` and more
-- **maxAttempts**: after N delivered nudges without a recruiter reply, the candidate is flagged as `GHOSTED`. A reply (via the webhook below) resets the counter.
-- **escalate** *(coming soon)*: notify a manager when max attempts are reached
+**Follow-up rules** per stage define what happens after the deadline:
 
-### Webhook
+- **delayDays**: days between nudges
+- **channelType**: `EMAIL` (`SMS`, `ATS_MESSAGE` planned)
+- **templateSubject / templateBody**: support `{{recruiterName}}`, `{{candidateName}}`, `{{stageName}}`, `{{daysSilent}}`, `{{attemptNumber}}`, `{{dueDate}}` and more
+- **maxAttempts**: after N delivered nudges without a recruiter reply, the candidate is flagged as `GHOSTED`. A reply resets the counter.
+- **escalate**: before flagging, email the recruiter's manager (or the company's escalation address)
 
-`POST /api/webhooks/ats/recruiter-replied` with `candidatePipelineId` or `candidateAtsId` marks the candidate as contacted and reschedules the next check.
+A recruiter reply (the *contacted* button, a `recruiter.replied` event, or a stage change) restarts the deadline and reopens a `GHOSTED` process. The full lifecycle is in [docs/domain-model.md](docs/domain-model.md).
 
 ## Tech stack
 
