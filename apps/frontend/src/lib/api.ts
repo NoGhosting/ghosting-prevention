@@ -1,6 +1,22 @@
 // TODO: replace hardcoded tenant with auth context once real auth lands.
 const TENANT_ID = "demo-tenant";
 
+function authHeaders(): Record<string, string> {
+  return { "x-tenant-id": TENANT_ID };
+}
+
+/** Download an authenticated text endpoint (e.g. a CSV export) as a file. */
+export async function downloadFile(path: string, filename: string) {
+  const res = await fetch(`/api${path}`, { headers: authHeaders() });
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export async function api<T = unknown>(
   path: string,
   init: RequestInit = {},
@@ -9,7 +25,7 @@ export async function api<T = unknown>(
     ...init,
     headers: {
       "Content-Type": "application/json",
-      "x-tenant-id": TENANT_ID,
+      ...authHeaders(),
       ...(init.headers ?? {}),
     },
   });
