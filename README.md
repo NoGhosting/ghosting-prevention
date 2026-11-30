@@ -119,6 +119,9 @@ API: http://localhost:3001/api/health
 
 Full deployment: `docker compose up -d`
 
+> [!TIP]
+> **Ports 5432 / 6379 already taken** (e.g. by another project's Postgres or Redis)? Set different host ports in `.env` before `docker compose up`: `POSTGRES_PORT=5433` and `REDIS_PORT=6380`, and change the port in `DATABASE_URL` to match. Each project keeps its own containers and volumes.
+
 > [!WARNING]
 > **Not production-ready yet.** Dashboard authentication is currently a placeholder: tenants are resolved from the `x-tenant-id` header and the dashboard uses a hardcoded demo tenant. (Webhooks already require per-tenant API keys.) Run it locally or in a private network only, and don't expose it to the internet until real auth lands (see [ROADMAP.md](ROADMAP.md)). Pilot deployments get proper auth set up as part of the implementation.
 
