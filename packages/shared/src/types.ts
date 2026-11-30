@@ -1,6 +1,7 @@
 /** Represents a candidate synced from an ATS */
 export interface AtsCandidate {
-  atsId: string;
+  /** External id. Optional: candidates are matched by email within a tenant. */
+  atsId?: string;
   email: string;
   name: string;
   phone?: string;
@@ -14,12 +15,15 @@ export interface AtsCandidate {
   /** ATS id of the recruiter responsible for this candidate. Anti-ghosting
    *  nudges are sent to this recruiter, not to the candidate. */
   assignedRecruiterAtsId?: string;
+  /** Alternative to assignedRecruiterAtsId when the source only knows emails (CSV). */
+  assignedRecruiterEmail?: string;
   metadata?: Record<string, unknown>;
 }
 
 /** Recruiter synced from an ATS — the person we nudge to keep candidates engaged */
 export interface AtsRecruiter {
-  atsId: string;
+  /** External id. Optional: recruiters are matched by email within a tenant. */
+  atsId?: string;
   email: string;
   name?: string;
   metadata?: Record<string, unknown>;
@@ -36,7 +40,8 @@ export interface AtsPipeline {
 export interface AtsStage {
   atsId: string;
   name: string;
-  order: number;
+  /** Position in the pipeline. Omit to keep the existing order (new stages go last). */
+  order?: number;
 }
 
 /** Result of syncing data from an ATS */

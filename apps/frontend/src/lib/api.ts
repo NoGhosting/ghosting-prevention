@@ -19,3 +19,28 @@ export async function api<T = unknown>(
   }
   return res.json() as Promise<T>;
 }
+
+export interface IngestCounts {
+  created: number;
+  updated: number;
+}
+
+export interface ImportSummary {
+  dryRun: boolean;
+  rowCount?: number;
+  recruiters: IngestCounts;
+  pipelines: IngestCounts;
+  stages: IngestCounts;
+  candidates: IngestCounts;
+  processes: IngestCounts & { stageChanges: number; closed: number };
+  errors: Array<{ entity: string; atsId?: string; message: string }>;
+}
+
+/** POST a CSV file's text to the import endpoint. */
+export function importCsv(csv: string, dryRun: boolean) {
+  return api<ImportSummary>(`/import/csv?dryRun=${dryRun}`, {
+    method: "POST",
+    headers: { "Content-Type": "text/csv" },
+    body: csv,
+  });
+}

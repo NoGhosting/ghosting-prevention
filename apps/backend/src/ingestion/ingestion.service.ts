@@ -80,12 +80,12 @@ export class IngestionService {
     const recruiterIdByEmail = new Map<string, string>();
     for (const r of data.recruiters) {
       const id = await upsertRecruiter(tx, tenantId, r, summary);
-      recruiterIdByAtsId.set(r.atsId, id);
+      if (r.atsId) recruiterIdByAtsId.set(r.atsId, id);
       recruiterIdByEmail.set(r.email.toLowerCase(), id);
     }
     for (const r of data.recruiters) {
       if (!r.managerEmail) continue;
-      const recruiterId = recruiterIdByAtsId.get(r.atsId)!;
+      const recruiterId = recruiterIdByEmail.get(r.email.toLowerCase())!;
       let managerId = recruiterIdByEmail.get(r.managerEmail.toLowerCase());
       if (!managerId) {
         managerId = await upsertRecruiter(
@@ -110,14 +110,24 @@ export class IngestionService {
       { id: string; stageMap: Map<string, string> }
     >();
     for (const pipeline of data.pipelines) {
-      let dbPipeline = await tx.pipeline.findFirst({
-        where: { tenantId, atsId: pipeline.atsId },
-      });
+      // Match by external id, else adopt a same-named pipeline created
+      // without one (e.g. by a webhook event).
+      let dbPipeline =
+        (await tx.pipeline.findFirst({
+          where: { tenantId, atsId: pipeline.atsId },
+        })) ??
+        (await tx.pipeline.findFirst({
+          where: {
+            tenantId,
+            atsId: null,
+            name: { equals: pipeline.name, mode: "insensitive" },
+          },
+        }));
       if (dbPipeline) {
-        if (dbPipeline.name !== pipeline.name) {
+        if (dbPipeline.name !== pipeline.name || dbPipeline.atsId !== pipeline.atsId) {
           dbPipeline = await tx.pipeline.update({
             where: { id: dbPipeline.id },
-            data: { name: pipeline.name },
+            data: { name: pipeline.name, atsId: pipeline.atsId },
           });
           summary.pipelines.updated++;
         }
@@ -141,7 +151,7 @@ export class IngestionService {
         let stageId: string;
         if (existing) {
           stageId = existing.id;
-          if (existing.order !== stage.order) {
+          if (stage.order !== undefined && existing.order !== stage.order) {
             await tx.stage.update({
               where: { id: existing.id },
               data: { order: stage.order },
@@ -153,7 +163,9 @@ export class IngestionService {
             data: {
               pipelineId: dbPipeline.id,
               name: stage.name,
-              order: stage.order,
+              order:
+                stage.order ??
+                (await tx.stage.count({ where: { pipelineId: dbPipeline.id } })),
             },
           });
           stageId = created.id;
@@ -194,13 +206,17 @@ export class IngestionService {
       if (!pipelineInfo || !stageId) continue;
 
       let recruiterId: string | null | undefined;
-      if (c.assignedRecruiterAtsId) {
-        recruiterId = recruiterIdByAtsId.get(c.assignedRecruiterAtsId) ?? null;
+      const recruiterRef = c.assignedRecruiterAtsId ?? c.assignedRecruiterEmail;
+      if (recruiterRef) {
+        recruiterId =
+          (c.assignedRecruiterAtsId
+            ? recruiterIdByAtsId.get(c.assignedRecruiterAtsId)
+            : recruiterIdByEmail.get(recruiterRef.toLowerCase())) ?? null;
         if (!recruiterId) {
           summary.errors.push({
             entity: "candidate",
             atsId: c.atsId,
-            message: `Unknown recruiter "${c.assignedRecruiterAtsId}" for ${c.email}; imported without an owner`,
+            message: `Unknown recruiter "${recruiterRef}" for ${c.email}; imported without an owner`,
           });
         }
       }
