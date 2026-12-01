@@ -81,6 +81,16 @@ Example checks:
 
 Output: an audit report in the dashboard, plus suggested stage SLAs to import into No Ghosting.
 
+### 2.4 Configuration at scale: stage policies 🔜
+
+Integrations bring requisitions in by the hundred, each with its own copy of the stages. Configuring SLA and rules per stage doesn't scale, so configuration moves to **stage policies**: per-tenant settings matched by stage name (with aliases), plus a default policy. Pipeline structure stays owned by the source and read-only in the dashboard ([ADR-0010](docs/adr/0010-ats-owns-structure-policy-overlay.md), PRD F-40–F-47).
+
+- `StagePolicy` (SLA, reminder lead time, rules) with name aliases and a tenant default
+- One resolver for effective settings: process override → stage → policy → default policy → fallback
+- Dashboard: policies, effective settings with their origin per stage, unmatched-stage list
+- `Pipeline.tracked` toggle; the follow-up scan skips untracked pipelines
+- Versioned migration for the schema change (`Stage.remindBeforeHours` becomes nullable)
+
 ## 3. Candidate-facing messages (optional) 💡
 
 By default No Ghosting only talks to recruiters. This opt-in module (off by default per tenant) adds messages to candidates, **always approved by the recruiter**:
