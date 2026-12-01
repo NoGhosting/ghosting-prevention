@@ -1,4 +1,4 @@
-import { IsObject, IsString } from "class-validator";
+import { IsBoolean, IsObject, IsOptional, IsString } from "class-validator";
 
 export class TestConnectionDto {
   @IsString()
@@ -14,4 +14,9 @@ export class SyncDto {
 
   @IsObject()
   config!: Record<string, unknown>;
+
+  /** Preview: run the import in a rolled-back transaction. */
+  @IsOptional()
+  @IsBoolean()
+  dryRun?: boolean;
 }

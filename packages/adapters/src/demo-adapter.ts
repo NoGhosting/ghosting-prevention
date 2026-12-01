@@ -8,6 +8,7 @@ import type { AtsAdapter } from "./base";
 export const demoAdapter: AtsAdapter = {
   id: "demo",
   name: "Demo ATS",
+  capabilities: { sync: true },
 
   async testConnection(): Promise<boolean> {
     return true;

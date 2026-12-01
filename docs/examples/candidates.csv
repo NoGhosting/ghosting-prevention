@@ -1,0 +1,6 @@
+candidate_email,candidate_name,candidate_phone,candidate_id,pipeline,stage,stage_order,recruiter_email,recruiter_name,manager_email,last_contact_at,status
+jan.kowalski@example.com,Jan Kowalski,+48600100200,,Backend Engineer,Phone Screen,1,maria@example.com,Maria Recruiter,head.of.talent@example.com,2026-11-20,
+anna.nowak@example.com,Anna Nowak,,,Backend Engineer,Applied,0,maria@example.com,Maria Recruiter,head.of.talent@example.com,2026-11-27,
+piotr.mazur@example.com,Piotr Mazur,,,Backend Engineer,Technical Interview,2,john@example.com,John Recruiter,head.of.talent@example.com,2026-11-15,
+ewa.kaminska@example.com,Ewa Kamińska,+48604777888,,Product Designer,Portfolio Review,1,john@example.com,John Recruiter,head.of.talent@example.com,28.11.2026,
+marek.wojcik@example.com,Marek Wójcik,,,Product Designer,Portfolio Review,1,john@example.com,John Recruiter,,2026-11-10,rejected

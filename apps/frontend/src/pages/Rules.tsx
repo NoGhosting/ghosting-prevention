@@ -16,6 +16,8 @@ interface Stage {
   id: string;
   name: string;
   order: number;
+  slaDays: number | null;
+  remindBeforeHours: number;
   followUpRules: FollowUpRule[];
 }
 
@@ -94,9 +96,12 @@ export function Rules() {
                 }}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                  <h4 style={{ fontSize: 14, fontWeight: 600 }}>
-                    {stage.order + 1}. {stage.name}
-                  </h4>
+                  <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+                    <h4 style={{ fontSize: 14, fontWeight: 600 }}>
+                      {stage.order + 1}. {stage.name}
+                    </h4>
+                    <StageSla stage={stage} onSaved={refresh} />
+                  </div>
                   <button
                     onClick={() => setOpenForm(isOpen ? null : stage.id)}
                     style={{
@@ -308,13 +313,12 @@ function RuleForm({
             style={{ ...fieldStyle, width: 80 }}
           />
         </label>
-        {/* Manager escalation isn't implemented in the backend yet — see README roadmap. */}
         <label
-          title="Notify a manager after max attempts. Coming soon."
-          style={{ fontSize: 12, color: "var(--color-text-muted)", display: "flex", alignItems: "center", gap: 6, alignSelf: "end", opacity: 0.6, cursor: "not-allowed" }}
+          title="After max attempts, email the recruiter's manager (or the company escalation address) before flagging the candidate as ghosted."
+          style={{ fontSize: 12, color: "var(--color-text-muted)", display: "flex", alignItems: "center", gap: 6, alignSelf: "end" }}
         >
-          <input type="checkbox" checked={escalate} onChange={(e) => setEscalate(e.target.checked)} disabled />
-          Escalate (coming soon)
+          <input type="checkbox" checked={escalate} onChange={(e) => setEscalate(e.target.checked)} />
+          Escalate to manager
         </label>
         {isEdit && (
           <label style={{ fontSize: 12, color: "var(--color-text-muted)", display: "flex", alignItems: "center", gap: 6, alignSelf: "end" }}>
@@ -385,5 +389,54 @@ function RuleForm({
         </button>
       </div>
     </div>
+  );
+}
+
+/** Inline editor for a stage's response deadline (SLA) and reminder window. */
+function StageSla({ stage, onSaved }: { stage: Stage; onSaved: () => void }) {
+  const [sla, setSla] = useState(stage.slaDays?.toString() ?? "");
+  const [remind, setRemind] = useState(stage.remindBeforeHours.toString());
+  const dirty =
+    sla !== (stage.slaDays?.toString() ?? "") || remind !== stage.remindBeforeHours.toString();
+
+  async function save() {
+    await api(`/pipelines/stages/${stage.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        slaDays: sla.trim() === "" ? null : parseInt(sla, 10),
+        remindBeforeHours: parseInt(remind, 10) || 0,
+      }),
+    });
+    onSaved();
+  }
+
+  const input: React.CSSProperties = {
+    width: 56,
+    padding: "2px 6px",
+    borderRadius: 4,
+    border: "1px solid var(--color-border)",
+    background: "var(--color-bg)",
+    color: "var(--color-text)",
+    fontSize: 12,
+  };
+  return (
+    <span
+      style={{ fontSize: 12, color: "var(--color-text-muted)", display: "flex", alignItems: "center", gap: 6 }}
+      title="Response deadline: the recruiter should contact the candidate within this many days. Empty = use the shortest rule delay."
+    >
+      Reply within
+      <input type="number" min={0} value={sla} placeholder="auto" onChange={(e) => setSla(e.target.value)} style={input} />
+      days · remind
+      <input type="number" min={0} value={remind} onChange={(e) => setRemind(e.target.value)} style={input} />
+      h before
+      {dirty && (
+        <button
+          onClick={save}
+          style={{ fontSize: 12, padding: "2px 8px", borderRadius: 4, border: "none", background: "var(--color-primary)", color: "#fff", cursor: "pointer" }}
+        >
+          Save
+        </button>
+      )}
+    </span>
   );
 }

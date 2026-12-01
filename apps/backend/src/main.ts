@@ -11,6 +11,15 @@ async function bootstrap() {
     AppModule,
     new FastifyAdapter(),
   );
+  // Raw text bodies for CSV imports (POST /api/import/csv), up to 10 MB.
+  app
+    .getHttpAdapter()
+    .getInstance()
+    .addContentTypeParser(
+      ["text/csv", "text/plain"],
+      { parseAs: "string", bodyLimit: 10 * 1024 * 1024 },
+      (_req, body, done) => done(null, body),
+    );
   app.setGlobalPrefix("api");
   app.enableCors();
   app.useGlobalPipes(

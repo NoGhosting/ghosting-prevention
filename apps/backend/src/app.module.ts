@@ -10,6 +10,9 @@ import { FollowUpsModule } from "./follow-ups/follow-ups.module";
 import { AdaptersModule } from "./adapters/adapters.module";
 import { HealthModule } from "./health/health.module";
 import { WebhooksModule } from "./webhooks/webhooks.module";
+import { ImportModule } from "./import/import.module";
+import { ApiKeysModule } from "./api-keys/api-keys.module";
+import { ReportsModule } from "./reports/reports.module";
 import { TenantGuard } from "./auth/tenant.guard";
 
 @Module({
@@ -29,6 +32,9 @@ import { TenantGuard } from "./auth/tenant.guard";
     FollowUpsModule,
     AdaptersModule,
     WebhooksModule,
+    ImportModule,
+    ApiKeysModule,
+    ReportsModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: TenantGuard }],
 })

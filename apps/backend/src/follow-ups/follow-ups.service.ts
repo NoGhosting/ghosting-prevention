@@ -3,6 +3,8 @@ import { InjectQueue } from '@nestjs/bullmq'
 import { Queue } from 'bullmq'
 import { PrismaService } from '../prisma/prisma.service'
 import { CreateFollowUpRuleDto, UpdateFollowUpRuleDto } from './follow-ups.dto'
+import { decideNextAction } from './follow-ups.utils'
+import type { FollowUpJobData } from './follow-ups.processor'
 
 /** Sentinel pushed onto nextFollowUpAt when a job is enqueued, so the same
  *  candidate isn't re-enqueued on the next cron tick before the worker runs.
@@ -20,14 +22,15 @@ export class FollowUpsService {
   ) {}
 
   /**
-   * Scan for candidates who are overdue for a follow-up and enqueue jobs.
-   * Each candidate has its `nextFollowUpAt` pushed forward atomically before
-   * enqueue to prevent double-scheduling if cron fires again.
+   * Scan processes whose cursor (`nextFollowUpAt`) has come up and decide
+   * what to send: a reminder before the deadline, nudges after it, then an
+   * escalation, then GHOSTED (see decideNextAction). The cursor is claimed
+   * atomically before enqueueing so overlapping cron ticks can't double-send.
    */
   async scheduleOverdueFollowUps(tenantId?: string) {
     const now = new Date()
 
-    const overdue = await this.prisma.candidatePipeline.findMany({
+    const due = await this.prisma.candidatePipeline.findMany({
       where: {
         status: 'ACTIVE',
         nextFollowUpAt: { lte: now },
@@ -46,32 +49,46 @@ export class FollowUpsService {
       },
     })
 
-    this.logger.log(`Found ${overdue.length} overdue follow-ups`)
+    this.logger.log(`Found ${due.length} processes due for a check`)
 
     let scheduled = 0
-    for (const cp of overdue) {
-      const rules = cp.stage.followUpRules
-      if (rules.length === 0) continue
-
-      // Count nudges the recruiter has *ignored*: delivered since the last
-      // recruiter→candidate contact. A recruiter reply (webhook) moves
-      // lastContactAt forward, which resets this counter. Failed sends don't
-      // count — the recruiter never saw them.
-      const previousAttempts = await this.prisma.followUpLog.count({
+    for (const cp of due) {
+      // Nudges the recruiter has *ignored*: delivered since the last
+      // recruiter→candidate contact. A reply moves lastContactAt forward,
+      // which resets the counter. Failed sends and reminders don't count.
+      const ignoredNudges = await this.prisma.followUpLog.count({
         where: {
           candidatePipelineId: cp.id,
+          kind: 'NUDGE',
           deliveredAt: { not: null },
           ...(cp.lastContactAt && { sentAt: { gte: cp.lastContactAt } }),
         },
       })
 
-      // Pick the rule for this attempt index (escalating). Cap at last rule.
-      const rule = rules[Math.min(previousAttempts, rules.length - 1)]
+      const action = decideNextAction({
+        now,
+        responseDueAt: cp.responseDueAt,
+        reminderSentAt: cp.reminderSentAt,
+        escalatedAt: cp.escalatedAt,
+        stageHasSla: cp.stage.slaDays != null,
+        rules: cp.stage.followUpRules,
+        ignoredNudges,
+      })
 
-      if (previousAttempts >= rule.maxAttempts) {
+      if (action.type === 'NONE') continue
+
+      if (action.type === 'WAIT') {
+        await this.prisma.candidatePipeline.updateMany({
+          where: { id: cp.id, nextFollowUpAt: cp.nextFollowUpAt },
+          data: { nextFollowUpAt: action.until },
+        })
+        continue
+      }
+
+      if (action.type === 'GHOST') {
         await this.prisma.candidatePipeline.update({
           where: { id: cp.id },
-          data: { status: 'GHOSTED' },
+          data: { status: 'GHOSTED', nextFollowUpAt: null },
         })
         this.logger.warn(
           `Candidate ${cp.candidate.name} marked as GHOSTED (max attempts)`,
@@ -79,9 +96,9 @@ export class FollowUpsService {
         continue
       }
 
-      // Push nextFollowUpAt forward BEFORE enqueue. Use updateMany with a
-      // version check on the old value so a concurrent cron tick can't grab
-      // the same row.
+      // Push nextFollowUpAt forward BEFORE enqueue. updateMany with a check
+      // on the old value so a concurrent cron tick can't grab the same row.
+      // The worker overwrites it with the real next time on success.
       const lockUntil = new Date(
         now.getTime() + REENQUEUE_LOCK_MINUTES * 60_000,
       )
@@ -91,11 +108,23 @@ export class FollowUpsService {
       })
       if (claim.count === 0) continue
 
-      await this.followUpQueue.add('send-follow-up', {
-        candidatePipelineId: cp.id,
-        ruleId: rule.id,
-        attemptNumber: previousAttempts + 1,
-      })
+      const job: FollowUpJobData =
+        action.type === 'REMINDER'
+          ? { candidatePipelineId: cp.id, kind: 'REMINDER', attemptNumber: 0 }
+          : action.type === 'NUDGE'
+            ? {
+                candidatePipelineId: cp.id,
+                kind: 'NUDGE',
+                ruleId: action.rule.id,
+                attemptNumber: action.attemptNumber,
+              }
+            : {
+                candidatePipelineId: cp.id,
+                kind: 'ESCALATION',
+                ruleId: action.rule.id,
+                attemptNumber: ignoredNudges,
+              }
+      await this.followUpQueue.add('send-follow-up', job)
       scheduled++
     }
 
