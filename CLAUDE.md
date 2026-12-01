@@ -40,7 +40,9 @@ docker compose up -d  # full deployment
 
 ## Docs
 
-`ROADMAP.md`, `CONTRIBUTING.md` (adapter guide), `docs/` (domain model, integration diagnosis, CSV import, webhooks, process report).
+`ROADMAP.md`, `CONTRIBUTING.md` (adapter guide), `docs/PRD.md` (product requirements, non-goals), `docs/adr/` (architecture decision records: the reasoning behind the decisions above), `docs/` (domain model, integration diagnosis, CSV import, webhooks, process report).
+
+Architecture changes get a new ADR (`docs/adr/`, next number, template `0000-template.md`); accepted ADRs are superseded, not edited.
 
 ## Target Users
 

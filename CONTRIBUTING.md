@@ -17,6 +17,7 @@ npm test        # run the test suite
 2. Branch off `dev` (not `main`): `feat/short-description`, `fix/short-description`.
 3. Keep every commit green: `npm run build && npm test` must pass.
 4. Open a pull request against `dev`. CI runs the build and tests automatically.
+5. Changing the architecture (data model principles, a new input path, auth, scheduling, a new infrastructure dependency)? Add an [ADR](docs/adr/README.md) in the same PR. New product scope should match the [PRD](docs/PRD.md), or the PR should update it.
 
 ## Commit messages
 
