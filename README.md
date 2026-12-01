@@ -72,7 +72,7 @@ The tool doesn't replace the human touch. It makes sure the recruiter remembers 
 - **Candidate-facing messages** (optional, every message approved by the recruiter)
 - Real authentication & user roles, Slack/SMS channels, weekly digest
 
-Details, priorities and status: **[ROADMAP.md](ROADMAP.md)**. Background on why the MVP starts without an ATS: [docs/integration-diagnosis.md](docs/integration-diagnosis.md).
+Details, priorities and status: **[ROADMAP.md](ROADMAP.md)**. Background on why the MVP starts without an ATS: [docs/integration-diagnosis.md](docs/integration-diagnosis.md). Product requirements and non-goals: [docs/PRD.md](docs/PRD.md). Why it's built this way: [architecture decision records](docs/adr/README.md).
 
 ## Architecture
 
