@@ -49,7 +49,7 @@ All of these can be computed from data the product already stores ([process repo
 |---|---|---|
 | **Recruiter** (process owner) | Not to forget anyone; few, clear, actionable messages | Reminder / nudge emails; "contacted" in the dashboard; replying in the ATS (via webhook) |
 | **Talent lead / Head of Talent** (escalation owner) | Know when a process stalls; see team workload and SLA compliance | Escalation emails; process report; overdue list |
-| **Admin / RecOps** (sets it up) | Get data in without IT projects; set SLAs per stage | CSV import, API keys, webhook integration, rules & SLA settings |
+| **Admin / RecOps** (sets it up) | Get data in without IT projects; set SLAs and rules once, not per requisition; exclude pipelines that shouldn't be nudged | CSV import, API keys, webhook integration, stage policies, rules & SLA settings, tracking toggle |
 | **Candidate** (indirect beneficiary) | A timely answer, even a negative one | None in the MVP (see non-goals) |
 
 ### Target segments
@@ -65,6 +65,7 @@ All of these can be computed from data the product already stores ([process repo
 4. **Nudges after the deadline.** If the recruiter doesn't act, follow-up rules send nudges every N days. Contacting the candidate (button, `recruiter.replied` event, or stage change) stops them.
 5. **Escalation.** After `maxAttempts` ignored nudges, the recruiter's manager (or the company escalation address) is notified and the process is flagged `GHOSTED`. A later contact reopens it.
 6. **Weekly review.** The talent lead opens the report: time in stage, SLA compliance, overdue list per recruiter; exports CSV for a meeting.
+7. **Configuring hundreds of requisitions once.** The ATS has 300 open requisitions, each with its own copy of "Phone Screen". The admin creates one stage policy for "Phone Screen" (SLA 2 days, two nudge rules) with aliases for the localised names, and a default policy for everything else. Requisitions arriving in the next sync are configured automatically. One requisition needs a longer SLA, so the admin overrides it on that stage only. An internal-hire pipeline is switched to *not tracked*.
 
 ## 5. Functional requirements
 
@@ -92,6 +93,21 @@ Status: ✅ done · 🔜 next · 💡 later. Details and order: [ROADMAP](../ROA
 | F-15 | Email delivery via SMTP | ✅ (configured via env; no UI yet) |
 | F-16 | Slack / SMS / ATS messaging channels | 💡 |
 | F-17 | Per-tenant template editing, EN / PL templates | 💡 |
+
+### Configuration (policy overlay)
+
+Pipeline and stage **structure** comes from the source (ATS, CSV, webhooks) and is read-only in the dashboard. No Ghosting configures **behaviour** on top of it ([ADR-0010](adr/0010-ats-owns-structure-policy-overlay.md)).
+
+| ID | Requirement | Status |
+|---|---|---|
+| F-40 | Pipelines and stages are read-only in the dashboard: no create / rename / reorder / delete. Structure changes come from the source | ✅ (by design; documented in ADR-0010) |
+| F-41 | **Stage policies** per tenant: SLA, reminder lead time and follow-up rules, applied to every stage whose normalised name matches one of the policy's names / aliases | 🔜 |
+| F-42 | One **default policy** per tenant for stages no policy matches | 🔜 |
+| F-43 | Stage-level values override the policy (SLA and reminder per field; rules as a whole set) | 🔜 (stage-level settings ✅ today) |
+| F-44 | For each stage, the dashboard shows its **effective** SLA, reminder and rules, and where each came from (stage / policy / default / fallback) | 🔜 |
+| F-45 | List of **unmatched stages** (running on the default policy or the hard-coded fallback), grouped by stage name, so aliases can be added in one place | 🔜 |
+| F-46 | **Tracking toggle** per pipeline: untracked pipelines are still ingested and reported (with a filter) but get no notifications | 🔜 |
+| F-47 | Recompute open deadlines after a policy change (explicit admin action) | 💡 |
 
 ### Visibility
 
@@ -122,6 +138,7 @@ Status: ✅ done · 🔜 next · 💡 later. Details and order: [ROADMAP](../ROA
 | N-7 | **Safe schema changes**: versioned migrations for deployments with real data | ❌ uses `db:push` today |
 | N-8 | **Quality**: CI builds and tests every PR; core logic (ingestion, deadlines, decisions) covered by unit tests | ✅ |
 | N-9 | **Security reporting**: private vulnerability reporting ([SECURITY.md](../SECURITY.md)) | ✅ |
+| N-10 | **Sync never overwrites configuration**: ingestion writes only source-owned fields; SLA, reminders, rules, policies and the tracking flag survive every sync and import ([ADR-0010](adr/0010-ats-owns-structure-policy-overlay.md)) | ✅ today for stage settings · 🔜 test-enforced with policies |
 
 N-2 (dashboard auth), N-4 (deletion / retention) and N-7 (migrations) must be met **before any deployment exposed to the internet or holding real candidate data outside a supervised pilot**.
 
@@ -148,6 +165,8 @@ N-2 (dashboard auth), N-4 (deletion / retention) and N-7 (migrations) must be me
 | Notification fatigue: recruiters ignore or filter emails | One reminder per deadline; SLA per stage; escalation only after ignored nudges; digest and Slack later |
 | Stale data from infrequent CSV imports causes wrong nudges | Contact button, webhook events; document recommended import frequency; real adapters |
 | Enterprise ATS access takes months | MVP works without it ([integration diagnosis](integration-diagnosis.md)); adapters built with design partners |
+| Configuration effort grows with the number of requisitions (every enterprise requisition has its own stages) | Stage policies matched by stage name, default policy, unmatched-stage list (F-41–F-45) |
+| A policy matches the wrong stage and gives candidates the wrong deadline | Exact matching on normalised names only (no fuzzy); effective settings and their origin visible per stage (F-44) |
 | Personal data handling blocks pilots (DPA, GDPR) | Minimal data; self-hosting option; deletion / retention (N-4) before wider rollout |
 | One-maintainer bus factor | Open source, ADRs, adapter guide in [CONTRIBUTING](../CONTRIBUTING.md) |
 
@@ -158,3 +177,5 @@ N-2 (dashboard auth), N-4 (deletion / retention) and N-7 (migrations) must be me
 3. **Hosting model for pilots**: self-hosted at the customer, or a hosted instance run by the maintainer (with a DPA)?
 4. **Retention default**: how long to keep data of closed processes?
 5. **Pricing / licensing** beyond the MIT core (hosted plan, support), if any.
+6. **Stage matching key**: are stage names (with aliases) enough for design partners' ATSs, or do we need the ATS's stage category / type as a match key ([ADR-0010](adr/0010-ats-owns-structure-policy-overlay.md))?
+7. **Untracked pipelines in reports**: excluded by default, or included with a filter?
