@@ -24,5 +24,6 @@ Status values: `Proposed` · `Accepted` · `Superseded by ADR-NNNN` · `Deprecat
 | [0007](0007-cron-scan-with-bullmq-workers.md) | Cron scan with BullMQ workers for notifications | Accepted |
 | [0008](0008-per-tenant-api-keys.md) | Per-tenant API keys for external callers | Accepted |
 | [0009](0009-csv-import-plain-body-own-parser.md) | CSV import as a plain-text body with an in-house parser | Accepted |
+| [0010](0010-ats-owns-structure-policy-overlay.md) | The source owns pipeline structure; No Ghosting owns a policy overlay | Proposed |
 
 Related product decision: [integration diagnosis](../integration-diagnosis.md) (why the MVP starts without an ATS). Product requirements: [PRD.md](../PRD.md).
