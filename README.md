@@ -1,6 +1,6 @@
 # No Ghosting
 
-[![CI](https://github.com/oskartrapczynski/no-ghosting/actions/workflows/ci.yml/badge.svg)](https://github.com/oskartrapczynski/no-ghosting/actions/workflows/ci.yml)
+[![CI](https://github.com/noghosting/ghosting-prevention/actions/workflows/ci.yml/badge.svg)](https://github.com/noghosting/ghosting-prevention/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 > **Status: Early Access.** The core engine works end-to-end **without any ATS integration** (CSV import + webhook API). Dedicated ATS adapters and additional channels are under active development. Looking for **3 pilot companies**. [See the offer ↓](#-pilot-program-3-spots)
@@ -97,8 +97,8 @@ Details, priorities and status: **[ROADMAP.md](ROADMAP.md)**. Background on why 
 # Prerequisites: Node 20+, Docker
 
 # 1. Clone & install
-git clone https://github.com/oskartrapczynski/no-ghosting.git
-cd no-ghosting
+git clone https://github.com/noghosting/ghosting-prevention.git
+cd ghosting-prevention
 npm install
 
 # 2. Start infrastructure
