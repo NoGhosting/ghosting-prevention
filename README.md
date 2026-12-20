@@ -49,7 +49,15 @@ The tool doesn't replace the human touch. It makes sure the recruiter remembers 
 
 ## Preview
 
-📸 **Screenshots and a short demo GIF are coming soon.** Until then, you can run the dashboard locally with demo data in a few minutes: see [Quick start](#quick-start).
+![Dashboard with overdue candidates](docs/images/dashboard.png)
+
+| Emails to recruiters and managers (local test inbox) | CSV import preview |
+| --- | --- |
+| ![Inbox with a reminder, a nudge and an escalation](docs/images/inbox.png) | ![CSV import preview with one rejected row](docs/images/csv-import.png) |
+
+![Process report](docs/images/report.png)
+
+**Try it:** `npm install && npm run demo` starts the app with sample data and a local inbox (needs Docker). Walkthrough: [docs/DEMO.md](docs/DEMO.md).
 
 ## What works today
 

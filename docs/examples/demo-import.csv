@@ -1,0 +1,5 @@
+candidate_email,candidate_name,pipeline,stage,stage_order,recruiter_email,recruiter_name,manager_email
+oliwia.pawlak@example.com,Oliwia Pawlak,Data Engineer,Applied,0,maria.nowicka@demo.example.com,Maria Nowicka,hanna.zielinska@demo.example.com
+jakub.sikora@example.com,Jakub Sikora,Data Engineer,Applied,0,maria.nowicka@demo.example.com,Maria Nowicka,hanna.zielinska@demo.example.com
+lena.baran@example.com,Lena Baran,Data Engineer,Phone Screen,1,john.carter@demo.example.com,John Carter,hanna.zielinska@demo.example.com
+filip.duda.example.com,Filip Duda,Data Engineer,Phone Screen,1,john.carter@demo.example.com,John Carter,hanna.zielinska@demo.example.com

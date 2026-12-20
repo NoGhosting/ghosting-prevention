@@ -17,7 +17,10 @@
     "db:migrate": "turbo db:migrate",
     "db:push": "turbo db:push",
     "db:seed": "turbo db:seed",
-    "db:reset": "turbo db:reset"
+    "db:reset": "turbo db:reset",
+    "demo": "node scripts/demo.mjs start",
+    "demo:reset": "node scripts/demo.mjs reset",
+    "demo:down": "node scripts/demo.mjs down"
   },
   "devDependencies": {
     "turbo": "^2.5.0",

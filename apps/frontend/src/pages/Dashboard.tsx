@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { api } from "../lib/api";
+import { useCallback, useEffect, useState } from "react";
+import { api, markContacted, runFollowUpCheck } from "../lib/api";
 
 interface Overdue {
   id: string;
@@ -21,7 +21,10 @@ export function Dashboard() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [overdue, setOverdue] = useState<Overdue[]>([]);
 
-  useEffect(() => {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const load = useCallback(() => {
     api<Stats>("/pipelines/stats")
       .then(setStats)
       .catch(() => setStats({ total: 0, active: 0, ghosted: 0, responseRate: 100 }));
@@ -30,9 +33,60 @@ export function Dashboard() {
       .catch(() => setOverdue([]));
   }, []);
 
+  useEffect(load, [load]);
+
+  async function act(action: () => Promise<string>) {
+    setBusy(true);
+    setNotice(null);
+    try {
+      setNotice(await action());
+      load();
+    } catch (e) {
+      setNotice(`Failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const runCheck = () =>
+    act(async () => {
+      const { scheduled } = await runFollowUpCheck();
+      if (scheduled === 0) return "Nothing to send right now.";
+      // Emails go out from the queue worker; give it a moment before reloading.
+      await new Promise((r) => setTimeout(r, 1500));
+      return `${scheduled} notification${scheduled === 1 ? "" : "s"} queued.`;
+    });
+
+  const contacted = (o: Overdue) =>
+    act(async () => {
+      await markContacted(o.id);
+      return `${o.candidate.name}: response deadline restarted.`;
+    });
+
   return (
     <div>
-      <h2 style={{ fontSize: 24, marginBottom: 24 }}>Dashboard</h2>
+      <div style={{ display: "flex", alignItems: "center", gap: 16, marginBottom: 24 }}>
+        <h2 style={{ fontSize: 24, marginRight: "auto" }}>Dashboard</h2>
+        <span role="status" style={{ fontSize: 13, color: "var(--color-text-muted)" }}>
+          {notice}
+        </span>
+        <button
+          onClick={runCheck}
+          disabled={busy}
+          style={{
+            padding: "8px 16px",
+            borderRadius: 6,
+            border: "none",
+            background: "var(--color-primary)",
+            color: "#fff",
+            fontSize: 14,
+            cursor: "pointer",
+            opacity: busy ? 0.5 : 1,
+          }}
+        >
+          Run check now
+        </button>
+      </div>
       <div
         style={{
           display: "grid",
@@ -77,14 +131,14 @@ export function Dashboard() {
                 key={o.id}
                 style={{
                   display: "flex",
-                  justifyContent: "space-between",
+                  alignItems: "center",
                   gap: 16,
                   padding: "12px 16px",
                   borderTop: i ? "1px solid var(--color-border)" : undefined,
                   fontSize: 14,
                 }}
               >
-                <div>
+                <div style={{ marginRight: "auto" }}>
                   <div style={{ fontWeight: 500 }}>{o.candidate.name}</div>
                   <div style={{ fontSize: 12, color: "var(--color-text-muted)" }}>
                     {o.pipeline.name} · {o.stage.name}
@@ -98,6 +152,22 @@ export function Dashboard() {
                     {o.assignedRecruiter?.name ?? o.assignedRecruiter?.email ?? "no owner"}
                   </div>
                 </div>
+                <button
+                  onClick={() => contacted(o)}
+                  disabled={busy}
+                  style={{
+                    padding: "4px 12px",
+                    borderRadius: 4,
+                    border: "1px solid var(--color-border)",
+                    background: "transparent",
+                    color: "var(--color-text)",
+                    fontSize: 12,
+                    cursor: "pointer",
+                    opacity: busy ? 0.5 : 1,
+                  }}
+                >
+                  Mark contacted
+                </button>
               </div>
             );
           })}

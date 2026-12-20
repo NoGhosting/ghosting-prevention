@@ -52,6 +52,16 @@ export interface ImportSummary {
   errors: Array<{ entity: string; atsId?: string; message: string }>;
 }
 
+/** Scan for due follow-ups now instead of waiting for the cron. */
+export function runFollowUpCheck() {
+  return api<{ scheduled: number }>("/follow-ups/trigger", { method: "POST", body: "{}" });
+}
+
+/** The recruiter got back to the candidate: restarts the response deadline. */
+export function markContacted(candidatePipelineId: string) {
+  return api(`/candidates/${candidatePipelineId}/contacted`, { method: "POST", body: "{}" });
+}
+
 /** POST a CSV file's text to the import endpoint. */
 export function importCsv(csv: string, dryRun: boolean) {
   return api<ImportSummary>(`/import/csv?dryRun=${dryRun}`, {
